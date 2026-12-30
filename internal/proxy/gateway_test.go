@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -167,5 +168,62 @@ func TestGatewayAuthLANStreamingAndSetup(t *testing.T) {
 		if !strings.Contains(setupBody, want) {
 			t.Fatalf("/setup body missing %q", want)
 		}
+	}
+}
+
+func TestGatewayModelOverrideAndUnwrap(t *testing.T) {
+	var seenModel string
+	var seenMaxTokens int
+	mockBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model     string `json:"model"`
+			MaxTokens int    `json:"max_tokens"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		seenModel = body.Model
+		seenMaxTokens = body.MaxTokens
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer mockBackend.Close()
+
+	gw, store, _ := newTestGateway(t, mockBackend.URL)
+	h := gw.Handler()
+	apiKey := store.Get().APIKey
+
+	// Verify statusRecorder.Unwrap() exposes underlying ResponseWriter for WebSocket hijacking.
+	base := httptest.NewRecorder()
+	rec := &statusRecorder{ResponseWriter: base, status: http.StatusOK}
+	if rec.Unwrap() != base {
+		t.Fatalf("statusRecorder.Unwrap() did not return underlying ResponseWriter")
+	}
+
+	// Default empty ModelOverride passes original model untouched.
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"claude-haiku-4-5","max_tokens":128}`))
+	req.RemoteAddr = "127.0.0.1:50000"
+	req.Header.Set("x-api-key", apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || seenModel != "claude-haiku-4-5" || seenMaxTokens != 128 {
+		t.Fatalf("passthrough got code=%d model=%q max_tokens=%d", rr.Code, seenModel, seenMaxTokens)
+	}
+
+	// Enable ModelOverride and confirm /v1/messages model is rewritten while other fields stay intact.
+	_, err := store.Update(func(c *config.Config) error {
+		c.ModelOverride = "qwen3-8b"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"claude-haiku-4-5","max_tokens":256}`))
+	req.RemoteAddr = "127.0.0.1:50000"
+	req.Header.Set("x-api-key", apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || seenModel != "qwen3-8b" || seenMaxTokens != 256 {
+		t.Fatalf("override got code=%d model=%q max_tokens=%d", rr.Code, seenModel, seenMaxTokens)
 	}
 }

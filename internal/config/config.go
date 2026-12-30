@@ -28,6 +28,7 @@ type Config struct {
 	BackendType              string   `json:"backend_type"`
 	BackendURL               string   `json:"backend_url"`
 	BackendAPIKey            string   `json:"backend_api_key,omitempty"`
+	ModelOverride            string   `json:"model_override,omitempty"`
 	GatewayPort              int      `json:"gateway_port"`
 	AdminPort                int      `json:"admin_port"`
 	LANEnabled               bool     `json:"lan_enabled"`
@@ -41,6 +42,12 @@ type Config struct {
 	AutoStartCtx             int      `json:"auto_start_ctx"`
 	AutoStartGPULayers       int      `json:"auto_start_gpu_layers"`
 	AutoStartDisableThinking bool     `json:"auto_start_disable_thinking"`
+	AutoStartSingleSlot      bool     `json:"auto_start_single_slot,omitempty"`
+	AutoStartMoECacheFit     bool     `json:"auto_start_moe_cache_fit,omitempty"`
+	AutoStartEnableMTP       bool     `json:"auto_start_enable_mtp,omitempty"`
+	AutoStartKVQuant         string   `json:"auto_start_kv_quant,omitempty"`
+	AutoStartPLEPath         string   `json:"auto_start_ple_path,omitempty"`
+	AutoStartExtraArgs       string   `json:"auto_start_extra_args,omitempty"`
 }
 
 // Store provides thread-safe access and atomic persistence for Config.

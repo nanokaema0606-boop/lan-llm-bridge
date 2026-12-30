@@ -1,4 +1,5 @@
-lan-llm-bridge.exe
+*.exe
+*.exe~
 lan-llm-bridge
 config.json
 runtime/

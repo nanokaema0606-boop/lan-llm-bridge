@@ -42,6 +42,12 @@ type Options struct {
 	GPULayers       int
 	Port            int
 	DisableThinking bool
+	SingleSlot      bool
+	MoECacheFit     bool
+	EnableMTP       bool
+	KVQuant         string
+	PLEPath         string
+	ExtraArgs       string
 }
 
 // Status is a snapshot of the runner for the console.
@@ -56,6 +62,12 @@ type Status struct {
 	Port            int      `json:"port"`
 	PID             int      `json:"pid"`
 	DisableThinking bool     `json:"disable_thinking"`
+	SingleSlot      bool     `json:"single_slot"`
+	MoECacheFit     bool     `json:"moe_cache_fit"`
+	EnableMTP       bool     `json:"enable_mtp"`
+	KVQuant         string   `json:"kv_quant"`
+	PLEPath         string   `json:"ple_path,omitempty"`
+	ExtraArgs       string   `json:"extra_args,omitempty"`
 	Error           string   `json:"error,omitempty"`
 	StartedAt       string   `json:"started_at,omitempty"`
 	LoadSeconds     int      `json:"load_seconds"`
@@ -174,24 +186,26 @@ func (r *Runner) Start(opts Options) error {
 		opts.Alias = "local-model"
 	}
 
+	opts.PLEPath = cleanOptionalPath(opts.PLEPath)
+	if opts.PLEPath != "" {
+		if info, err := os.Stat(opts.PLEPath); err != nil || info.IsDir() {
+			return fmt.Errorf("找不到独立的 PLE / 分片文件：%s", opts.PLEPath)
+		}
+	}
+	opts.KVQuant = strings.ToLower(strings.TrimSpace(opts.KVQuant))
+	opts.ExtraArgs = strings.TrimSpace(opts.ExtraArgs)
+
+	args, err := BuildArgs(opts)
+	if err != nil {
+		return err
+	}
+
 	// Make sure the internal port is free before launching.
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", opts.Port))
 	if err != nil {
 		return fmt.Errorf("内部端口 %d 已被占用，请关闭占用该端口的程序或修改端口", opts.Port)
 	}
 	_ = ln.Close()
-
-	args := []string{
-		"-m", opts.ModelPath,
-		"--host", "127.0.0.1",
-		"--port", fmt.Sprintf("%d", opts.Port),
-		"-c", fmt.Sprintf("%d", opts.CtxSize),
-		"-ngl", fmt.Sprintf("%d", opts.GPULayers),
-		"--alias", opts.Alias,
-	}
-	if opts.DisableThinking {
-		args = append(args, "--reasoning-budget", "0")
-	}
 
 	cmd := exec.Command(engine, args...)
 	cmd.Dir = filepath.Dir(engine)
@@ -336,15 +350,134 @@ func (r *Runner) diagnoseLocked() string {
 	joined := strings.ToLower(strings.Join(r.logs, "\n"))
 	switch {
 	case strings.Contains(joined, "out of memory") || strings.Contains(joined, "failed to allocate"):
-		return "显存或内存不足，请把上下文长度调小（例如 4096）后重试"
+		return "显存或内存不足，请尝试开启“超大 MoE 分级缓存”和“KV 量化 (q8_0)”，或把上下文长度调小（例如 4096）后重试"
 	case strings.Contains(joined, "failed to load model") || strings.Contains(joined, "error loading model"):
-		return "模型文件无法加载，可能下载不完整或格式不受支持"
+		return "模型文件无法加载，可能下载不完整、分片缺失或格式不受支持"
 	case strings.Contains(joined, "address already in use") || strings.Contains(joined, "couldn't bind"):
 		return "内部端口被占用"
+	case (strings.Contains(joined, "invalid argument") || strings.Contains(joined, "unknown argument")) &&
+		(strings.Contains(joined, "moe-cache-fit") || strings.Contains(joined, "spec-type") || strings.Contains(joined, "--ple")):
+		return "当前内置 llama.cpp 版本较旧，不支持 MoE 分级缓存 / MTP / PLE 参数；请点击上方“一键下载官方引擎”更新，或先取消对应加速勾选项"
+	case strings.Contains(joined, "draft-mtp") || (strings.Contains(joined, "mtp") && strings.Contains(joined, "error")):
+		return "当前模型可能不含 MTP 多词预测头，请取消勾选“MTP 多词预测加速”后重试"
 	case strings.Contains(joined, "invalid argument") || strings.Contains(joined, "unknown argument"):
-		return "启动参数不被当前 llama.cpp 版本支持"
+		return "启动参数不被当前 llama.cpp 版本支持，请检查“自定义额外参数”或更新引擎版本"
 	}
 	return ""
+}
+
+// BuildArgs constructs the llama-server CLI arguments from Options.
+func BuildArgs(opts Options) ([]string, error) {
+	ctxSize := opts.CtxSize
+	if ctxSize <= 0 {
+		ctxSize = 8192
+	}
+	port := opts.Port
+	if port <= 0 || port > 65535 {
+		port = 18080
+	}
+	alias := strings.TrimSpace(opts.Alias)
+	if alias == "" {
+		alias = "local-model"
+	}
+
+	args := []string{
+		"-m", opts.ModelPath,
+		"--host", "127.0.0.1",
+		"--port", fmt.Sprintf("%d", port),
+		"-c", fmt.Sprintf("%d", ctxSize),
+		"--alias", alias,
+	}
+
+	if opts.MoECacheFit {
+		// Let llama-server automatically configure VRAM/RAM/SSD MoE expert cache,
+		// load-mode (DirectIO/mmap), threads and batch sizes without forcing -ngl 99.
+		args = append(args, "--moe-cache-fit")
+	} else {
+		gpuLayers := opts.GPULayers
+		if gpuLayers < 0 {
+			gpuLayers = 99
+		}
+		args = append(args, "-ngl", fmt.Sprintf("%d", gpuLayers))
+	}
+
+	kvQuant := strings.ToLower(strings.TrimSpace(opts.KVQuant))
+	switch kvQuant {
+	case "", "none", "f16":
+		// Use llama-server default KV cache precision.
+	case "q8_0", "q4_0":
+		args = append(args, "-fa", "on", "-ctk", kvQuant, "-ctv", kvQuant)
+	default:
+		return nil, fmt.Errorf("不支持的 KV 缓存量化类型：%s（仅支持 q8_0 或 q4_0）", kvQuant)
+	}
+
+	if opts.EnableMTP {
+		args = append(args, "--spec-type", "draft-mtp")
+	}
+	if opts.DisableThinking {
+		args = append(args, "--reasoning-budget", "0")
+	}
+	if opts.SingleSlot {
+		args = append(args, "-np", "1")
+	}
+	if plePath := cleanOptionalPath(opts.PLEPath); plePath != "" {
+		args = append(args, "--ple", plePath)
+	}
+	if extra := strings.TrimSpace(opts.ExtraArgs); extra != "" {
+		tokens, err := splitExtraArgs(extra)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, tokens...)
+	}
+
+	return args, nil
+}
+
+func cleanOptionalPath(raw string) string {
+	trimmed := strings.Trim(strings.TrimSpace(raw), `"`)
+	if trimmed == "" {
+		return ""
+	}
+	return filepath.Clean(trimmed)
+}
+
+// splitExtraArgs parses shell-like quoted arguments without invoking a shell.
+func splitExtraArgs(s string) ([]string, error) {
+	var out []string
+	var cur strings.Builder
+	inQuote := rune(0)
+	hasToken := false
+
+	for _, r := range s {
+		switch {
+		case inQuote != 0:
+			if r == inQuote {
+				inQuote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			inQuote = r
+			hasToken = true
+		case r == ' ' || r == '\t' || r == '\r' || r == '\n':
+			if hasToken {
+				out = append(out, cur.String())
+				cur.Reset()
+				hasToken = false
+			}
+		default:
+			cur.WriteRune(r)
+			hasToken = true
+		}
+	}
+	if inQuote != 0 {
+		return nil, errors.New("自定义额外参数中存在未闭合的引号")
+	}
+	if hasToken {
+		out = append(out, cur.String())
+	}
+	return out, nil
 }
 
 // Stop terminates the running llama-server process.
@@ -398,6 +531,12 @@ func (r *Runner) Status() Status {
 		GPULayers:       r.opts.GPULayers,
 		Port:            r.opts.Port,
 		DisableThinking: r.opts.DisableThinking,
+		SingleSlot:      r.opts.SingleSlot,
+		MoECacheFit:     r.opts.MoECacheFit,
+		EnableMTP:       r.opts.EnableMTP,
+		KVQuant:         r.opts.KVQuant,
+		PLEPath:         r.opts.PLEPath,
+		ExtraArgs:       r.opts.ExtraArgs,
 		Error:           r.errMsg,
 		Logs:            append([]string(nil), r.logs...),
 	}

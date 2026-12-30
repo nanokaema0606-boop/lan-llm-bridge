@@ -94,6 +94,12 @@ func main() {
 				GPULayers:       cfgInit.AutoStartGPULayers,
 				Port:            port,
 				DisableThinking: cfgInit.AutoStartDisableThinking,
+				SingleSlot:      cfgInit.AutoStartSingleSlot,
+				MoECacheFit:     cfgInit.AutoStartMoECacheFit,
+				EnableMTP:       cfgInit.AutoStartEnableMTP,
+				KVQuant:         cfgInit.AutoStartKVQuant,
+				PLEPath:         cfgInit.AutoStartPLEPath,
+				ExtraArgs:       cfgInit.AutoStartExtraArgs,
 			})
 			if startErr != nil {
 				autoStartMsg = "自动加载模型失败：" + startErr.Error()

@@ -146,6 +146,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		BackendType    string `json:"backend_type"`
 		BackendURL     string `json:"backend_url"`
 		BackendAPIKey  string `json:"backend_api_key"`
+		ModelOverride  string `json:"model_override"`
 		GatewayPort    int    `json:"gateway_port"`
 		LANEnabled     bool   `json:"lan_enabled"`
 		AllowTailscale bool   `json:"allow_tailscale"`
@@ -181,6 +182,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		cfg.BackendType = backendType
 		cfg.BackendURL = rawURL
 		cfg.BackendAPIKey = strings.TrimSpace(req.BackendAPIKey)
+		cfg.ModelOverride = strings.TrimSpace(req.ModelOverride)
 		cfg.GatewayPort = req.GatewayPort
 		cfg.LANEnabled = req.LANEnabled
 		cfg.AllowTailscale = req.AllowTailscale
@@ -383,6 +385,12 @@ func (s *Server) handleRunnerStart(w http.ResponseWriter, r *http.Request) {
 		CtxSize         int    `json:"ctx_size"`
 		GPULayers       *int   `json:"gpu_layers"`
 		DisableThinking bool   `json:"disable_thinking"`
+		SingleSlot      bool   `json:"single_slot"`
+		MoECacheFit     bool   `json:"moe_cache_fit"`
+		EnableMTP       bool   `json:"enable_mtp"`
+		KVQuant         string `json:"kv_quant"`
+		PLEPath         string `json:"ple_path"`
+		ExtraArgs       string `json:"extra_args"`
 		AutoStart       bool   `json:"auto_start"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
@@ -417,6 +425,9 @@ func (s *Server) handleRunnerStart(w http.ResponseWriter, r *http.Request) {
 	if port <= 0 || port > 65535 {
 		port = config.DefaultRunnerPort
 	}
+	kvQuant := strings.ToLower(strings.TrimSpace(req.KVQuant))
+	plePath := strings.Trim(strings.TrimSpace(req.PLEPath), `"`)
+	extraArgs := strings.TrimSpace(req.ExtraArgs)
 
 	err := s.runner.Start(runner.Options{
 		ModelPath:       modelPath,
@@ -425,6 +436,12 @@ func (s *Server) handleRunnerStart(w http.ResponseWriter, r *http.Request) {
 		GPULayers:       gpuLayers,
 		Port:            port,
 		DisableThinking: req.DisableThinking,
+		SingleSlot:      req.SingleSlot,
+		MoECacheFit:     req.MoECacheFit,
+		EnableMTP:       req.EnableMTP,
+		KVQuant:         kvQuant,
+		PLEPath:         plePath,
+		ExtraArgs:       extraArgs,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -438,6 +455,12 @@ func (s *Server) handleRunnerStart(w http.ResponseWriter, r *http.Request) {
 		c.AutoStartCtx = ctxSize
 		c.AutoStartGPULayers = gpuLayers
 		c.AutoStartDisableThinking = req.DisableThinking
+		c.AutoStartSingleSlot = req.SingleSlot
+		c.AutoStartMoECacheFit = req.MoECacheFit
+		c.AutoStartEnableMTP = req.EnableMTP
+		c.AutoStartKVQuant = kvQuant
+		c.AutoStartPLEPath = plePath
+		c.AutoStartExtraArgs = extraArgs
 		if req.AutoStart {
 			c.AutoStartModel = modelPath
 			c.AutoStartAlias = alias

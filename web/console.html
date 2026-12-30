@@ -608,6 +608,7 @@
         <div class="row">
           <button type="button" class="sm preset" data-type="ollama" data-url="http://127.0.0.1:11434">Ollama</button>
           <button type="button" class="sm preset" data-type="lmstudio" data-url="http://127.0.0.1:1234">LM Studio</button>
+          <button type="button" class="sm preset" data-type="strata" data-url="http://127.0.0.1:8080">Strata</button>
           <button type="button" class="sm preset" data-type="llamacpp" data-url="http://127.0.0.1:8080">llama.cpp</button>
           <button type="button" class="sm preset" data-type="custom" data-url="">自定义</button>
         </div>
@@ -624,6 +625,11 @@
       <div class="field">
         <label for="gatewayPort">对外 API 端口（默认 8787）</label>
         <input id="gatewayPort" type="number" min="1" max="65535" value="8787">
+      </div>
+      <div class="field">
+        <label for="modelOverrideSelect">强制模型名映射（可选，默认关闭）</label>
+        <select id="modelOverrideSelect" class="mono"></select>
+        <div style="font-size:11.5px;color:#64748b;margin-top:4px;">开启后，不管客户端请求里填什么模型名（例如 <code>gpt-4o</code> / <code>claude-haiku</code>），都会自动改写成这里选中的本地模型，防止报 404。</div>
       </div>
 
       <div class="switch-row">
@@ -672,17 +678,53 @@
         <option value="4096">4096（省显存）</option>
         <option value="8192" selected>8192（推荐，适合 8GB 显存）</option>
         <option value="16384">16384（长对话）</option>
-        <option value="32768">32768（大显存）</option>
+        <option value="32768">32768（大上下文 / Agent）</option>
+        <option value="65536">65536（超大上下文）</option>
       </select>
+      <span>KV 缓存量化：</span>
+      <select id="kvQuantSelect">
+        <option value="">默认（F16，不量化）</option>
+        <option value="q8_0">Q8_0（推荐，省显存几乎无损）</option>
+        <option value="q4_0">Q4_0（极限省显存）</option>
+      </select>
+      <label class="chk" title="启用 llama.cpp 的 --moe-cache-fit，自动分配显存/内存/SSD 三层 MoE 热点专家缓存，避免强制 -ngl 99 爆显存">
+        <input id="moeCacheFitChk" type="checkbox">
+        超大 MoE 分级缓存（8G 显存跑 35B+ 必开）
+      </label>
+      <label class="chk" title="启用 --spec-type draft-mtp，调用 Qwen4 自带的多词预测头提速（不含 MTP 头的模型请关闭）">
+        <input id="enableMtpChk" type="checkbox">
+        MTP 多词预测加速（Qwen4 推荐）
+      </label>
+      <label class="chk" title="传入 -np 1 仅保留单个推理槽位，避免 8GB 显存跑 32K/64K 长上下文时被多槽位平分或爆显存">
+        <input id="singleSlotChk" type="checkbox">
+        单槽位省显存（-np 1，长上下文/Agent 推荐）
+      </label>
       <label class="chk">
         <input id="disableThinkingChk" type="checkbox">
-        关闭深度思考（回复更快，适合 Qwen3 日常聊天）
+        关闭深度思考（回复更快，适合日常聊天）
       </label>
       <label class="chk">
         <input id="autoStartChk" type="checkbox">
         下次打开程序时自动加载该模型
       </label>
     </div>
+
+    <details id="advancedRunnerDetails" style="margin-top:0;margin-bottom:12px;">
+      <summary>高级推理参数（独立 PLE 嵌入表 / Repair LoRA / 自定义 llama-server 参数）</summary>
+      <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px;">
+        <div class="field" style="margin-bottom:0;">
+          <label for="plePathInput">独立 PLE / 额外分片路径（对应 <code>--ple</code>，如 <code>GSQ-RCO</code> 分离出的 Q8 PLE 文件，留空则不挂载）</label>
+          <input id="plePathInput" class="mono" type="text" placeholder="可选，例如 D:\models\Qwen4-35B-A3B-Q8-PLE.gguf">
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label for="extraArgsInput">自定义额外启动参数（直接追加到 <code>llama-server</code>，支持引号路径）</label>
+          <input id="extraArgsInput" class="mono" type="text" placeholder='可选，例如 --lora "D:\models\Repair-LoRA.gguf" --load-mode dio'>
+        </div>
+        <div style="font-size:12px;color:#64748b;">
+          提示：开启「超大 MoE 分级缓存」时，程序会自动使用 <code>--moe-cache-fit</code>（不再强行固定 <code>-ngl 99</code>），由引擎按当前可用显存和内存自动调度热专家缓存与 DirectIO；且新版 <code>llama.cpp</code> 默认对 &gt;4GB 的 PLE 嵌入表启用按需懒加载。
+        </div>
+      </div>
+    </details>
 
     <div id="runnerErrorBox"></div>
 
@@ -913,8 +955,9 @@
       sel.value = state.selectedIP;
     }
 
-    // Online models
-    renderOnlineModels(data.backend);
+    // Online models & model override selector
+    renderOnlineModels(data.backend, cfg.model_override || "");
+    renderModelOverrideOptions(data.backend, data.runner, cfg.model_override || "");
 
     // Sync runner launch defaults once on initial load
     if (!state.optionsInitialized) {
@@ -924,8 +967,21 @@
       if ([...ctxSel.options].some((o) => o.value === ctxVal)) {
         ctxSel.value = ctxVal;
       }
+      const kvVal = cfg.auto_start_kv_quant || "";
+      const kvSel = $("kvQuantSelect");
+      if ([...kvSel.options].some((o) => o.value === kvVal)) {
+        kvSel.value = kvVal;
+      }
+      $("moeCacheFitChk").checked = !!cfg.auto_start_moe_cache_fit;
+      $("enableMtpChk").checked = !!cfg.auto_start_enable_mtp;
+      $("singleSlotChk").checked = !!cfg.auto_start_single_slot;
       $("disableThinkingChk").checked = !!cfg.auto_start_disable_thinking;
       $("autoStartChk").checked = !!cfg.auto_start_model;
+      $("plePathInput").value = cfg.auto_start_ple_path || "";
+      $("extraArgsInput").value = cfg.auto_start_extra_args || "";
+      if (cfg.auto_start_ple_path || cfg.auto_start_extra_args) {
+        $("advancedRunnerDetails").open = true;
+      }
     }
 
     if (data.gpu) {
@@ -1093,9 +1149,16 @@
     pill.textContent = info.label;
 
     if (!st.engine_found) {
-      summary.textContent = "尚未安装内置 llama.cpp 引擎：点击下方“一键下载官方引擎”即可自动安装（也可直接对接 Ollama / LM Studio）";
+      summary.textContent = "尚未安装内置 llama.cpp 引擎：点击下方“一键下载官方引擎”即可自动安装（也可直接对接 Ollama / LM Studio / Strata）";
     } else if (st.state === "running") {
-      summary.textContent = `当前模型：${st.model_alias} · 上下文 ${st.ctx_size} · 端口 ${st.port} · 加载用时 ${st.load_seconds}s`;
+      const badges = [];
+      if (st.moe_cache_fit) badges.push("MoE分级缓存");
+      if (st.enable_mtp) badges.push("MTP加速");
+      if (st.kv_quant) badges.push(`KV:${st.kv_quant}`);
+      if (st.single_slot) badges.push("单槽位");
+      if (st.ple_path) badges.push("独立PLE");
+      const extraTag = badges.length > 0 ? ` · [${badges.join(" + ")}]` : "";
+      summary.textContent = `当前模型：${st.model_alias} · 上下文 ${st.ctx_size}${extraTag} · 端口 ${st.port} · 加载用时 ${st.load_seconds}s`;
     } else if (st.state === "starting") {
       summary.textContent = `正在加载 ${st.model_alias}（已用时 ${st.load_seconds}s，首次加载通常需 5~20 秒）...`;
     } else if (st.state === "stopping") {
@@ -1184,8 +1247,14 @@
       .slice(0, 48) || "local-model";
 
     const ctxSize = parseInt($("ctxSizeSelect").value, 10) || 8192;
+    const kvQuant = $("kvQuantSelect").value || "";
+    const moeCacheFit = $("moeCacheFitChk").checked;
+    const enableMTP = $("enableMtpChk").checked;
+    const singleSlot = $("singleSlotChk").checked;
     const disableThinking = $("disableThinkingChk").checked;
     const autoStart = $("autoStartChk").checked;
+    const plePath = $("plePathInput").value.trim();
+    const extraArgs = $("extraArgsInput").value.trim();
 
     try {
       const st = await api("/admin/api/runner/start", {
@@ -1196,6 +1265,12 @@
           ctx_size: ctxSize,
           gpu_layers: 99,
           disable_thinking: disableThinking,
+          single_slot: singleSlot,
+          moe_cache_fit: moeCacheFit,
+          enable_mtp: enableMTP,
+          kv_quant: kvQuant,
+          ple_path: plePath,
+          extra_args: extraArgs,
           auto_start: autoStart,
         }),
       });
@@ -1217,7 +1292,50 @@
     }
   }
 
-  function renderOnlineModels(backend) {
+  function renderModelOverrideOptions(backend, runnerSt, currentOverride) {
+    const sel = $("modelOverrideSelect");
+    const choices = new Set();
+    if (backend && Array.isArray(backend.models)) {
+      backend.models.forEach((m) => { if (m) choices.add(m); });
+    }
+    if (runnerSt && runnerSt.model_alias && (runnerSt.state === "running" || runnerSt.state === "starting")) {
+      choices.add(runnerSt.model_alias);
+    }
+    if (currentOverride) {
+      choices.add(currentOverride);
+    }
+
+    sel.textContent = "";
+    const offOpt = document.createElement("option");
+    offOpt.value = "";
+    offOpt.textContent = "不启用（默认原样透传客户端模型名）";
+    sel.appendChild(offOpt);
+
+    [...choices].forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m;
+      opt.textContent = `全部强制转发到：${m}`;
+      sel.appendChild(opt);
+    });
+    sel.value = currentOverride || "";
+  }
+
+  async function setModelOverrideQuick(modelName) {
+    const sel = $("modelOverrideSelect");
+    const cur = (state.status && state.status.config && state.status.config.model_override) || "";
+    const next = (cur === modelName) ? "" : modelName;
+    if (next && ![...sel.options].some((o) => o.value === next)) {
+      const opt = document.createElement("option");
+      opt.value = next;
+      opt.textContent = `全部强制转发到：${next}`;
+      sel.appendChild(opt);
+    }
+    sel.value = next;
+    await saveConfig();
+    showToast(next ? `已开启强制映射：所有请求将转发到 ${next}` : "已关闭强制模型名映射（恢复原样透传）");
+  }
+
+  function renderOnlineModels(backend, currentOverride) {
     const wrap = $("onlineModels");
     wrap.textContent = "";
     if (!backend || !backend.online) {
@@ -1226,7 +1344,7 @@
       div.style.marginTop = "0";
       div.style.width = "100%";
       div.textContent = (backend && backend.error ? backend.error : "尚未连接到模型后端。") +
-        " 启动 Ollama / LM Studio / llama.cpp 后点击“刷新”即可看到模型。";
+        " 启动 Ollama / LM Studio / Strata / llama.cpp 后点击“刷新”即可看到模型。";
       wrap.appendChild(div);
       return;
     }
@@ -1250,8 +1368,17 @@
       btn.className = "sm";
       btn.textContent = "复制";
       btn.addEventListener("click", () => copyText(name, "模型名"));
+
+      const btnMap = document.createElement("button");
+      const isMapped = currentOverride && currentOverride === name;
+      btnMap.className = isMapped ? "sm primary" : "sm";
+      btnMap.textContent = isMapped ? "✓ 当前强制映射" : "设为强制映射";
+      btnMap.title = isMapped ? "点击取消强制映射" : "让所有客户端请求（不管填什么模型名）都自动转发给这个模型";
+      btnMap.addEventListener("click", () => setModelOverrideQuick(name));
+
       chip.appendChild(span);
       chip.appendChild(btn);
+      chip.appendChild(btnMap);
       wrap.appendChild(chip);
     });
   }
@@ -1557,6 +1684,7 @@
         backend_type: state.backendType,
         backend_url: $("backendUrl").value.trim(),
         backend_api_key: $("backendApiKey").value.trim(),
+        model_override: $("modelOverrideSelect").value.trim(),
         gateway_port: parseInt($("gatewayPort").value, 10) || 8787,
         lan_enabled: $("lanEnabled").checked,
         allow_tailscale: $("allowTailscale").checked,

@@ -10,25 +10,30 @@
 - **内置 `llama.cpp` 引擎一键管理（方案 A + B）**：
   - **自动下载**：控制台自动检测本机显卡，支持从 `ggml-org/llama.cpp` 官方 Releases 一键下载并校验解压（可选 **Vulkan 通用显卡版 ~40 MB** / **NVIDIA CUDA 版** / **纯 CPU 版**），带实时进度条。
   - **手动兜底**：也可随时打开 `runtime\llama.cpp` 目录手动放入官方引擎。
-- **本地模型目录浏览 & 一键启停**：支持系统弹窗选择文件夹或手动添加路径，自动扫描 `.gguf` 与 Ollama 目录，显示文件大小与显存适配建议；点击卡片上的 **▶ 启动模型** 即可用显卡运行，关闭程序时自动回收显存。
-- **手机扫码一键配置**：电脑控制台和终端都会展示 10 分钟有效的配对二维码，手机扫码后一键复制 API 地址、密钥和模型名，自带连通性测试。
+- **本地模型目录浏览 & 一键启停与高级加速**：
+  - 支持系统弹窗选择文件夹或手动添加路径，自动扫描 `.gguf` 与 Ollama 目录，显示文件大小与显存适配建议；
+  - 支持高达 `65536` 上下文、**超大 MoE 分级缓存（`--moe-cache-fit`）**、**MTP 多词预测加速（`--spec-type draft-mtp`）**、**KV 缓存量化（`q8_0` / `q4_0` + FlashAttention）**、**单槽位省显存（`-np 1`）**，以及独立 PLE 分片（`--ple`）和自定义参数（如 `--lora`）；
+  - 点击卡片上的 **▶ 启动模型** 即可用显卡运行，关闭程序时自动回收显存。
+- **手机扫码一键配置 & Coding Agent 友好**：
+  - 电脑控制台和终端都会展示 10 分钟有效的配对二维码，手机扫码后一键复制 API 地址、密钥和模型名，自带连通性测试；
+  - 完整透传 `/v1/*`（含 `/v1/chat/completions`、`/v1/responses`、`/v1/messages`）、SSE 流式、WebSocket 升级与 Anthropic 请求头（`x-api-key`、`anthropic-version`、`anthropic-beta`），并提供可选的**「强制模型名映射」**开关，避免客户端请求固定模型名时出现 404。
 - **默认安全**：
   - API 网关默认只放行局域网私网 IP，并强制校验 API Key（`Bearer` / `x-api-key`）；
   - 管理控制台严格只监听 `127.0.0.1`，手机和同网段设备无法打开；
   - 支持一键开启 **Tailscale（`100.64.0.0/10`）** 虚拟局域网安全远程访问。
-- **多后端兼容**：除了直接运行 `.gguf`，也支持无缝对接 **Ollama**、**LM Studio** 及任何 OpenAI 兼容接口。
+- **多后端兼容**：除了直接运行 `.gguf`，也支持一键预设对接 **Ollama**、**LM Studio**、**Strata** 及任何 OpenAI/Anthropic 兼容本地服务。
 
 ---
 
 ## 架构简图
 
 ```text
-[手机 AI 客户端]  ⇄  [LAN LLM Bridge 网关 :8787]  ⇄  [本地推理后端]
- Chatbox / NextChat    局域网 IP 过滤 + API Key       内置 llama.cpp (:18080)
-                       + /setup 扫码配置页            或 Ollama / LM Studio
+[手机 / Agent 客户端]  ⇄  [LAN LLM Bridge 网关 :8787]  ⇄  [本地推理后端]
+ Chatbox / NextChat        局域网 IP 过滤 + API Key       内置 llama.cpp (:18080)
+ Codex / Claude Code       模型名映射 + SSE / WebSocket   或 Strata / Ollama / LM Studio
 
-[电脑浏览器]      ⇄  [LAN LLM Bridge 控制台 :8788]
-                       严格仅监听 127.0.0.1
+[电脑浏览器]            ⇄  [LAN LLM Bridge 控制台 :8788]
+                           严格仅监听 127.0.0.1
 ```
 
 ---

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -89,6 +91,12 @@ func (r *statusRecorder) Flush() {
 	}
 }
 
+// Unwrap exposes the underlying ResponseWriter so net/http (e.g. WebSocket upgrade
+// via ReverseProxy and ResponseController) can access Hijacker and Flusher directly.
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
 type setupPageData struct {
 	APIURL      string
 	APIKey      string
@@ -136,11 +144,15 @@ func NewGateway(store *config.Store, tokens *PairTokenManager) (*Gateway, error)
 			pr.Out.Host = target.Host
 
 			// Strip caller gateway auth before forwarding upstream.
+			hadXAPIKey := pr.In.Header.Get("x-api-key") != "" || pr.In.Header.Get("X-Api-Key") != ""
 			pr.Out.Header.Del("Authorization")
 			pr.Out.Header.Del("X-Api-Key")
 			pr.Out.Header.Del("x-api-key")
 			if cfg.BackendAPIKey != "" {
 				pr.Out.Header.Set("Authorization", "Bearer "+cfg.BackendAPIKey)
+				if hadXAPIKey {
+					pr.Out.Header.Set("x-api-key", cfg.BackendAPIKey)
+				}
 			}
 		},
 		FlushInterval: -1,
@@ -150,7 +162,7 @@ func NewGateway(store *config.Store, tokens *PairTokenManager) (*Gateway, error)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeJSONError(w, http.StatusBadGateway,
-				"无法连接到本地模型服务，请确认 Ollama / LM Studio 已启动（详情："+err.Error()+"）",
+				"无法连接到本地模型服务，请确认 Ollama / LM Studio / Strata / llama.cpp 已启动（详情："+err.Error()+"）",
 				"bad_gateway")
 		},
 	}
@@ -284,7 +296,7 @@ func (g *Gateway) lanMiddleware(next http.Handler) http.Handler {
 func (g *Gateway) corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Api-Key")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Api-Key, anthropic-version, anthropic-beta")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -366,7 +378,78 @@ func (g *Gateway) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if override := strings.TrimSpace(cfg.ModelOverride); override != "" {
+		rewriteRequestModel(r, override)
+	}
+
 	g.proxy.ServeHTTP(rec, r)
+}
+
+const maxModelRewriteBody = 32 << 20 // 32 MiB
+
+func isModelRewritePath(p string) bool {
+	switch p {
+	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/messages":
+		return true
+	default:
+		return false
+	}
+}
+
+// rewriteRequestModel replaces the top-level JSON "model" field with override on
+// inference POST routes. On oversized or non-JSON payloads, it restores the original body untouched.
+func rewriteRequestModel(r *http.Request, override string) {
+	if r.Method != http.MethodPost || r.Body == nil || !isModelRewritePath(r.URL.Path) {
+		return
+	}
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if ct != "" && !strings.Contains(ct, "application/json") {
+		return
+	}
+
+	origBody := r.Body
+	limited := io.LimitReader(origBody, maxModelRewriteBody+1)
+	raw, err := io.ReadAll(limited)
+	if err != nil {
+		r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), origBody))
+		return
+	}
+	if int64(len(raw)) > maxModelRewriteBody {
+		// Too large to rewrite in memory; stream the full original body unchanged.
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{
+			Reader: io.MultiReader(bytes.NewReader(raw), origBody),
+			Closer: origBody,
+		}
+		return
+	}
+	_ = origBody.Close()
+
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &payload); err != nil || payload == nil {
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		return
+	}
+
+	encodedModel, err := json.Marshal(override)
+	if err != nil {
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		return
+	}
+	payload["model"] = json.RawMessage(encodedModel)
+
+	updated, err := json.Marshal(payload)
+	if err != nil {
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		return
+	}
+
+	r.Body = io.NopCloser(bytes.NewReader(updated))
+	r.ContentLength = int64(len(updated))
+	r.Header.Set("Content-Length", fmt.Sprintf("%d", len(updated)))
+	r.TransferEncoding = nil
 }
 
 func extractAPIKey(r *http.Request) string {

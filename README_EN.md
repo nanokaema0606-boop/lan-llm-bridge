@@ -10,12 +10,16 @@ Securely expose your locally hosted LLMs over your **local Wi-Fi / LAN** as an O
 - **Built-in `llama.cpp` One-Click Manager (Plan A + B)**:
   - **One-click official download**: Detects local GPU and downloads official prebuilt archives directly from `ggml-org/llama.cpp` GitHub Releases with progress bar & Zip-Slip-safe extraction (Vulkan universal ~40 MB, NVIDIA CUDA, or CPU).
   - **Manual fallback**: Open `runtime/llama.cpp` in one click to drop binaries manually.
-- **Local Model Path Management & One-Click Launch**: Browse/add folders containing `.gguf` files (or Ollama model directories), inspect file size & VRAM fit hints, launch/stop `llama-server` directly from the browser, and automatically release VRAM on exit.
-- **QR Code Mobile Pairing**: Displays a time-limited (10-minute) pairing QR code on desktop; scan on your phone to one-tap copy the API Base URL, API Key, and model name, plus run a live connection test.
+- **Local Model Path Management & Advanced Acceleration**:
+  - Browse/add folders containing `.gguf` files (or Ollama directories), inspect file size & VRAM fit hints, launch/stop `llama-server` directly from the browser, and automatically release VRAM on exit.
+  - Supports up to `65536` context, **MoE Tiered Cache (`--moe-cache-fit`)**, **MTP Speculative Decoding (`--spec-type draft-mtp`)**, **KV Cache Quantization (`q8_0`/`q4_0` + FlashAttention)**, **Single-Slot VRAM Saver (`-np 1`)**, independent PLE shards (`--ple`), and custom extra flags (e.g., `--lora`).
+- **QR Code Pairing & Coding Agent Ready**:
+  - Displays a 10-minute pairing QR code on desktop for one-tap mobile setup and live connection testing.
+  - Transparently proxies `/v1/*` (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`) with SSE streaming, WebSocket upgrade passthrough, Anthropic headers (`x-api-key`, `anthropic-version`, `anthropic-beta`), and an optional **Model Override** selector so clients requesting fixed model IDs never hit 404.
 - **Secure by Default**:
   - Gateway allows only private LAN IPs (with optional Tailscale `100.64.0.0/10` toggle) and enforces API Key authentication (`Bearer` or `x-api-key`).
   - Admin console listens strictly on `127.0.0.1` so other devices on the Wi-Fi cannot access settings or keys.
-- **Multi-Backend Support**: Works with built-in `llama.cpp`, **Ollama**, **LM Studio**, or any OpenAI-compatible local server.
+- **Multi-Backend Support**: Works with built-in `llama.cpp`, **Strata**, **Ollama**, **LM Studio**, or any OpenAI/Anthropic-compatible local server.
 
 ## Quick Start
 
