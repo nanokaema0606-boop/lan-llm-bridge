@@ -1,0 +1,6 @@
+lan-llm-bridge.exe
+lan-llm-bridge
+config.json
+runtime/
+*.log
+.DS_Store

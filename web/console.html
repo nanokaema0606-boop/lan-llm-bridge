@@ -1,0 +1,1644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LAN LLM Bridge · 本地模型手机接入控制台</title>
+<style>
+  :root {
+    --bg: #f3f6fb;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --ok-bg: #ecfdf5;
+    --ok: #059669;
+    --warn-bg: #fffbeb;
+    --warn: #d97706;
+    --err-bg: #fef2f2;
+    --err: #dc2626;
+    --code-bg: #f8fafc;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .container {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 24px 18px 48px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 22px;
+    letter-spacing: -0.02em;
+  }
+  .brand p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--card);
+    border: 1px solid var(--border);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.err { background: var(--err); }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .stat {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .stat .label {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .stat .value {
+    margin-top: 4px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  }
+  .grid-2 .card { margin-bottom: 0; }
+  .card h2 {
+    margin: 0 0 6px;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card .desc {
+    margin: 0 0 14px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .qr-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    align-items: flex-start;
+  }
+  .qr-box {
+    width: 196px;
+    height: 196px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #fff;
+    flex-shrink: 0;
+    padding: 8px;
+  }
+  .qr-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .qr-info {
+    flex: 1;
+    min-width: 240px;
+  }
+
+  .field { margin-bottom: 12px; }
+  .field label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 5px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .row-nowrap {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  input[type="text"], input[type="number"], input[type="password"], select {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+    background: #fff;
+    color: var(--text);
+    outline: none;
+    transition: border-color .15s;
+  }
+  input:focus, select:focus { border-color: var(--primary); }
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+  }
+
+  button {
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    padding: 8px 13px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #f8fafc; border-color: #cbd5e1; }
+  button.primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+  button.primary:hover { background: var(--primary-hover); }
+  button.danger {
+    color: var(--err);
+    border-color: #fecaca;
+    background: #fff;
+  }
+  button.danger:hover { background: var(--err-bg); }
+  button.sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+  button.preset.active {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: #eff6ff;
+  }
+
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 10px;
+    background: var(--code-bg);
+  }
+  .switch-row .title { font-size: 13px; font-weight: 600; }
+  .switch-row .sub { font-size: 12px; color: var(--muted); }
+  input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer; }
+
+  .hint-box {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    color: #334155;
+  }
+  .hint-box.warn { background: var(--warn-bg); border-color: #fde68a; color: #92400e; }
+  .hint-box.ok { background: var(--ok-bg); border-color: #a7f3d0; color: #065f46; }
+  .hint-box.err { background: var(--err-bg); border-color: #fecaca; color: #991b1b; }
+
+  details {
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--code-bg);
+    font-size: 12.5px;
+    color: #334155;
+  }
+  details summary { cursor: pointer; font-weight: 600; }
+  details pre {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 12px;
+  }
+
+  .path-list, .chip-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .path-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--code-bg);
+  }
+  .path-item span {
+    word-break: break-all;
+    font-size: 12.5px;
+  }
+
+  .model-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .model-card {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    background: #fff;
+  }
+  .model-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .model-name {
+    font-weight: 700;
+    font-size: 13.5px;
+    word-break: break-all;
+  }
+  .tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: var(--primary);
+    flex-shrink: 0;
+  }
+  .tag.ollama { background: #ecfdf5; color: var(--ok); }
+  .model-meta {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 6px;
+    word-break: break-all;
+  }
+  .fit-hint {
+    display: inline-block;
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #f1f5f9;
+    color: #334155;
+    margin-bottom: 8px;
+  }
+  .fit-hint.good { background: var(--ok-bg); color: var(--ok); }
+  .fit-hint.tight { background: var(--warn-bg); color: var(--warn); }
+  .fit-hint.heavy { background: var(--err-bg); color: var(--err); }
+
+  .online-models {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .model-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--code-bg);
+    font-size: 12.5px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--muted); font-weight: 600; background: var(--code-bg); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    background: #0f172a;
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity .2s, transform .2s;
+    pointer-events: none;
+    z-index: 99;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  .runner-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--code-bg);
+    margin-bottom: 12px;
+  }
+  .runner-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    color: #334155;
+  }
+  .runner-options select {
+    width: auto;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .runner-options label.chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .log-box {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 10px;
+    max-height: 220px;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: #e2e8f0;
+    color: #334155;
+  }
+  .pill.running { background: var(--ok-bg); color: var(--ok); }
+  .pill.starting { background: var(--warn-bg); color: var(--warn); }
+  .pill.error { background: var(--err-bg); color: var(--err); }
+  .install-card {
+    border: 1px solid #bfdbfe;
+    background: #f8fbff;
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .install-card summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 13.5px;
+    color: #1e3a8a;
+  }
+  .progress-wrap {
+    margin-top: 10px;
+    display: none;
+  }
+  .progress-wrap.show { display: block; }
+  .progress-track {
+    width: 100%;
+    height: 10px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 6px 0;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--primary);
+    transition: width .2s ease;
+  }
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  a.link-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--primary);
+    text-decoration: none;
+  }
+  a.link-btn:hover { background: #eff6ff; border-color: #bfdbfe; }
+
+  @media (max-width: 900px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand">
+      <h1>LAN LLM Bridge</h1>
+      <p>把电脑本地模型安全地通过局域网 API 接入手机 AI 客户端（本控制台仅限本机访问 · 使用期间请保持命令行黑窗口开启，最小化即可）</p>
+    </div>
+    <div class="badge" id="headerBadge">
+      <span class="dot" id="headerDot"></span>
+      <span id="headerBadgeText">正在检测状态...</span>
+    </div>
+  </header>
+
+  <section class="stats">
+    <div class="stat">
+      <div class="label">网关状态</div>
+      <div class="value" id="statGateway">--</div>
+    </div>
+    <div class="stat">
+      <div class="label">模型后端</div>
+      <div class="value" id="statBackend">--</div>
+    </div>
+    <div class="stat">
+      <div class="label">在线可调用模型</div>
+      <div class="value" id="statOnlineModels">0</div>
+    </div>
+    <div class="stat">
+      <div class="label">本地扫描模型</div>
+      <div class="value" id="statLocalModels">0</div>
+    </div>
+  </section>
+
+  <div class="grid-2">
+    <!-- Phone Quick Connect -->
+    <section class="card">
+      <h2>
+        <span>手机快速接入</span>
+        <button class="sm" id="btnRefreshQR">刷新二维码</button>
+      </h2>
+      <p class="desc">手机连上同一个 Wi-Fi，扫码即可一键复制 API 地址与密钥。二维码每 10 分钟过期。</p>
+
+      <div class="qr-wrap">
+        <div class="qr-box">
+          <img id="qrImg" alt="手机扫码配置二维码" src="">
+        </div>
+        <div class="qr-info">
+          <div class="field">
+            <label for="ipSelect">选择电脑局域网 IP</label>
+            <select id="ipSelect"></select>
+          </div>
+          <div class="field">
+            <label for="apiUrlInput">API Base URL（填进手机客户端）</label>
+            <div class="row-nowrap">
+              <input id="apiUrlInput" class="mono" type="text" readonly>
+              <button class="sm" id="btnCopyUrl">复制</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="apiKeyInput">API Key（密钥）</label>
+            <div class="row-nowrap">
+              <input id="apiKeyInput" class="mono" type="password" readonly>
+              <button class="sm" id="btnToggleKey">显示</button>
+              <button class="sm" id="btnCopyKey">复制</button>
+              <button class="sm danger" id="btnRegenKey">重置</button>
+            </div>
+          </div>
+          <div id="qrExpiry" style="font-size:12px;color:#64748b;"></div>
+        </div>
+      </div>
+
+      <div class="hint-box">
+        推荐手机客户端：<strong>Chatbox</strong>、<strong>NextChat</strong>、<strong>Cherry Studio</strong>、<strong>OpenCat</strong>、<strong>PocketPal</strong>（选择 OpenAI 兼容接口）。
+      </div>
+      <details>
+        <summary>手机扫不开或连不上？局域网排障与 Windows 防火墙提示</summary>
+        <p style="margin:8px 0 0;">1. 确认手机和电脑在<strong>同一个局域网网段</strong>（查看手机 Wi-Fi 详情 IP 与上方选中的电脑 IP 前三段是否一致）。<br>2. 如果手机开了代理/VPN，请把 <code>192.168.0.0/16</code> 加入直连。<br>3. Windows 防火墙弹窗时勾选<strong>专用网络</strong>并允许，或在管理员 PowerShell 运行下方命令：</p>
+        <div class="row-nowrap" style="margin-top:8px;">
+          <pre id="fwCmd" style="margin:0;flex:1;">netsh advfirewall firewall add rule name="LAN LLM Bridge" dir=in action=allow protocol=TCP localport=8787 profile=private</pre>
+          <button type="button" class="sm" id="btnCopyFw">复制</button>
+        </div>
+      </details>
+    </section>
+
+    <!-- Backend Settings -->
+    <section class="card">
+      <h2>
+        <span>本地模型服务设置</span>
+        <button class="sm" id="btnTestBackend">测试连接</button>
+      </h2>
+      <p class="desc">先在电脑上启动你选择的推理软件，再在这里选择对应后端并保存。</p>
+
+      <div class="field">
+        <label>快速预设</label>
+        <div class="row">
+          <button type="button" class="sm preset" data-type="ollama" data-url="http://127.0.0.1:11434">Ollama</button>
+          <button type="button" class="sm preset" data-type="lmstudio" data-url="http://127.0.0.1:1234">LM Studio</button>
+          <button type="button" class="sm preset" data-type="llamacpp" data-url="http://127.0.0.1:8080">llama.cpp</button>
+          <button type="button" class="sm preset" data-type="custom" data-url="">自定义</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="backendUrl">后端服务地址</label>
+        <input id="backendUrl" class="mono" type="text" placeholder="http://127.0.0.1:11434">
+      </div>
+      <div class="field">
+        <label for="backendApiKey">后端 API Key（可选，Ollama/LM Studio 一般留空）</label>
+        <input id="backendApiKey" class="mono" type="password" placeholder="可选">
+      </div>
+      <div class="field">
+        <label for="gatewayPort">对外 API 端口（默认 8787）</label>
+        <input id="gatewayPort" type="number" min="1" max="65535" value="8787">
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <div class="title">允许局域网访问</div>
+          <div class="sub">关闭后仅本机（127.0.0.1）可调用</div>
+        </div>
+        <input id="lanEnabled" type="checkbox">
+      </div>
+      <div class="switch-row">
+        <div>
+          <div class="title">允许 Tailscale 虚拟局域网（100.64.0.0/10）</div>
+          <div class="sub">出门在外也可安全加密连接</div>
+        </div>
+        <input id="allowTailscale" type="checkbox">
+      </div>
+
+      <div class="row" style="margin-top:12px;">
+        <button class="primary" id="btnSaveConfig">保存并生效</button>
+        <span id="backendStatusText" style="font-size:12.5px;color:#64748b;"></span>
+      </div>
+    </section>
+  </div>
+
+  <!-- Local Model Paths & Built-in llama.cpp Runner -->
+  <section class="card" style="margin-top:16px;">
+    <h2>
+      <span>本地模型文件位置 &amp; 一键启动（内置 llama.cpp）</span>
+      <button class="sm" id="btnRescan">重新扫描</button>
+    </h2>
+    <p class="desc">添加存放 <code>.gguf</code> 的文件夹（例如 <code>D:\models</code>），点卡片上的 <strong>▶ 启动模型</strong> 即可直接用显卡运行，无需打开命令行。</p>
+
+    <div class="runner-bar">
+      <div class="row" style="gap:10px;">
+        <span class="pill" id="runnerPill">已停止</span>
+        <span id="runnerSummary" style="font-size:13px;color:#334155;">正在检测内置 llama.cpp 引擎...</span>
+      </div>
+      <div class="row">
+        <button class="sm danger" id="btnStopModel" style="display:none;">■ 停止模型</button>
+      </div>
+    </div>
+
+    <div class="runner-options">
+      <span>上下文长度：</span>
+      <select id="ctxSizeSelect">
+        <option value="4096">4096（省显存）</option>
+        <option value="8192" selected>8192（推荐，适合 8GB 显存）</option>
+        <option value="16384">16384（长对话）</option>
+        <option value="32768">32768（大显存）</option>
+      </select>
+      <label class="chk">
+        <input id="disableThinkingChk" type="checkbox">
+        关闭深度思考（回复更快，适合 Qwen3 日常聊天）
+      </label>
+      <label class="chk">
+        <input id="autoStartChk" type="checkbox">
+        下次打开程序时自动加载该模型
+      </label>
+    </div>
+
+    <div id="runnerErrorBox"></div>
+
+    <!-- A+B Engine Installer Card -->
+    <details id="engineInstallDetails" class="install-card">
+      <summary id="engineInstallSummary">引擎获取与切换（方案 A：官方一键下载 / 方案 B：手动放入目录）</summary>
+      <div style="margin-top:10px;font-size:12.5px;color:#334155;">
+        <div id="gpuDetectText" style="margin-bottom:8px;font-weight:600;">正在检测本机显卡...</div>
+        <div class="row" style="margin-bottom:8px;">
+          <select id="engineVariantSelect" style="width:auto;min-width:260px;">
+            <option value="vulkan">Vulkan 通用显卡版（约 40 MB · N卡/A卡/核显通吃，推荐）</option>
+            <option value="cuda">NVIDIA CUDA 版（约 620 MB · RTX 显卡满血速度，自动下 2 个包）</option>
+            <option value="cpu">纯 CPU 版（约 30 MB · 无独立显卡保底）</option>
+          </select>
+          <button type="button" class="primary sm" id="btnInstallEngine">一键下载官方引擎</button>
+          <button type="button" class="danger sm" id="btnCancelInstall" style="display:none;">取消下载</button>
+        </div>
+        <div class="row" style="margin-bottom:8px;">
+          <button type="button" class="sm" id="btnOpenRuntimeDir">打开引擎存放目录</button>
+          <a class="link-btn" href="https://github.com/ggml-org/llama.cpp/releases" target="_blank" rel="noopener noreferrer">打开 llama.cpp 官方下载页 ↗</a>
+          <button type="button" class="sm" id="btnRedetectEngine">重新检测引擎</button>
+        </div>
+        <div class="row-nowrap" style="margin-bottom:6px;">
+          <input id="mirrorPrefixInput" class="mono" type="text" placeholder="可选：自定义 GitHub 下载加速前缀（如已开系统代理留空即可）">
+        </div>
+        <div style="font-size:11.5px;color:#64748b;">
+          说明：点击“一键下载”会直接从 <code>ggml-org/llama.cpp</code> 官方 GitHub Releases 下载并校验解压到 <code>runtime\llama.cpp</code>（llama.cpp 为 MIT 协议；CUDA 版包含 NVIDIA 专有运行库，不随本软件仓库分发）。也可使用下方手动下载解压后点“重新检测”。
+        </div>
+        <div id="installProgressWrap" class="progress-wrap">
+          <div class="progress-meta">
+            <span id="installMsg">准备中...</span>
+            <span id="installPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="installBar" class="progress-fill"></div>
+          </div>
+          <div id="installErr" style="font-size:12px;color:#dc2626;"></div>
+        </div>
+      </div>
+    </details>
+
+    <details id="runnerLogDetails" style="margin-top:0;margin-bottom:12px;">
+      <summary>查看模型加载与运行日志</summary>
+      <pre id="runnerLogPre" class="log-box">暂无引擎日志</pre>
+    </details>
+
+    <div class="row-nowrap">
+      <input id="newModelPath" class="mono" type="text" placeholder="输入文件夹或 .gguf 完整路径，例如 D:\models">
+      <button type="button" id="btnBrowseFolder">浏览文件夹</button>
+      <button class="primary" id="btnAddPath">添加路径</button>
+    </div>
+
+    <div id="pathList" class="path-list"></div>
+    <div id="scanWarnings"></div>
+    <div id="importNotice"></div>
+    <div id="scannedModels" class="model-grid"></div>
+
+    <details>
+      <summary>想把 Ollama 默认模型下载位置改到 D 盘？点这里看方法</summary>
+      <p style="margin:8px 0 0;">Ollama 默认把模型放在 C 盘。在 Windows 里新建用户环境变量 <code>OLLAMA_MODELS</code>，值为 <code>D:\OllamaModels</code>，然后重启 Ollama 即可。也可以在 PowerShell 执行：</p>
+      <pre>[Environment]::SetEnvironmentVariable("OLLAMA_MODELS", "D:\OllamaModels", "User")</pre>
+    </details>
+  </section>
+
+  <!-- Online Models -->
+  <section class="card">
+    <h2>
+      <span>在线可调用模型（来自当前后端）</span>
+      <button class="sm" id="btnRefreshOnline">刷新</button>
+    </h2>
+    <p class="desc">手机客户端里的“模型名称”请填写下方任意一个名称（点击即可复制）。</p>
+    <div id="onlineModels" class="online-models"></div>
+  </section>
+
+  <!-- Logs -->
+  <section class="card">
+    <h2>
+      <span>最近调用日志</span>
+      <button class="sm" id="btnRefreshLogs">刷新日志</button>
+    </h2>
+    <p class="desc">显示最近 100 条通过 <code>/v1/*</code> 转发的请求。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>来源 IP</th>
+            <th>方法</th>
+            <th>路径</th>
+            <th>状态</th>
+            <th>耗时</th>
+          </tr>
+        </thead>
+        <tbody id="logsBody"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  const state = {
+    status: null,
+    runner: null,
+    gpu: null,
+    lastScan: null,
+    selectedIP: "",
+    showKey: false,
+    apiKey: "",
+    apiUrl: "",
+    backendType: "ollama",
+    runnerPollTimer: null,
+    installPollTimer: null,
+    optionsInitialized: false,
+    installBoxInitialized: false,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  async function copyText(text, label) {
+    if (!text) return;
+    let ok = false;
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch (_) {}
+    }
+    if (!ok) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch (_) {}
+      document.body.removeChild(ta);
+    }
+    showToast(ok ? `已复制${label ? "：" + label : ""}` : "复制失败，请手动选中复制");
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, {
+      headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+      ...opts,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `请求失败 (${res.status})`);
+    }
+    return data;
+  }
+
+  function setPresetActive(type) {
+    state.backendType = type || "custom";
+    document.querySelectorAll("button.preset").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.type === state.backendType);
+    });
+  }
+
+  function renderStatus(data) {
+    state.status = data;
+    const cfg = data.config;
+    state.apiKey = cfg.api_key || "";
+
+    $("apiKeyInput").value = state.apiKey;
+    $("backendUrl").value = cfg.backend_url || "";
+    $("backendApiKey").value = cfg.backend_api_key || "";
+    $("gatewayPort").value = cfg.gateway_port || 8787;
+    $("lanEnabled").checked = !!cfg.lan_enabled;
+    $("allowTailscale").checked = !!cfg.allow_tailscale;
+    setPresetActive(cfg.backend_type || "custom");
+
+    $("fwCmd").textContent =
+      `netsh advfirewall firewall add rule name="LAN LLM Bridge" dir=in action=allow protocol=TCP localport=${cfg.gateway_port || 8787} profile=private`;
+
+    // Gateway stat & badge
+    $("statGateway").textContent = cfg.lan_enabled ? "局域网已开启" : "仅本机模式";
+    const backendUp = !!(data.backend && data.backend.online);
+    $("statBackend").textContent = backendUp ? "已连接" : "未启动";
+    $("statBackend").style.color = backendUp ? "#059669" : "#d97706";
+    $("statOnlineModels").textContent = String((data.backend && data.backend.models ? data.backend.models.length : 0));
+
+    const dot = $("headerDot");
+    dot.className = "dot " + (backendUp ? "ok" : "warn");
+    $("headerBadgeText").textContent = backendUp
+      ? `后端在线 · 监听 ${data.gateway_listen || "--"}`
+      : `等待模型后端启动 · 监听 ${data.gateway_listen || "--"}`;
+
+    $("backendStatusText").textContent = backendUp
+      ? `已连接（${data.backend.models.length} 个在线模型）`
+      : (data.backend && data.backend.error ? data.backend.error : "未检测到模型后端");
+    $("backendStatusText").style.color = backendUp ? "#059669" : "#d97706";
+
+    // LAN IP dropdown
+    const sel = $("ipSelect");
+    const prev = state.selectedIP || cfg.selected_lan_ip || "";
+    sel.textContent = "";
+    const ips = data.lan_ips || [];
+    if (ips.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "127.0.0.1";
+      opt.textContent = "127.0.0.1（未检测到局域网 IP）";
+      sel.appendChild(opt);
+      state.selectedIP = "127.0.0.1";
+    } else {
+      ips.forEach((item) => {
+        const opt = document.createElement("option");
+        opt.value = item.ip;
+        opt.textContent = `${item.ip} · ${item.name} (${item.kind})`;
+        sel.appendChild(opt);
+      });
+      const valid = ips.some((x) => x.ip === prev);
+      state.selectedIP = valid ? prev : ips[0].ip;
+      sel.value = state.selectedIP;
+    }
+
+    // Online models
+    renderOnlineModels(data.backend);
+
+    // Sync runner launch defaults once on initial load
+    if (!state.optionsInitialized) {
+      state.optionsInitialized = true;
+      const ctxVal = String(cfg.auto_start_ctx || 8192);
+      const ctxSel = $("ctxSizeSelect");
+      if ([...ctxSel.options].some((o) => o.value === ctxVal)) {
+        ctxSel.value = ctxVal;
+      }
+      $("disableThinkingChk").checked = !!cfg.auto_start_disable_thinking;
+      $("autoStartChk").checked = !!cfg.auto_start_model;
+    }
+
+    if (data.gpu) {
+      renderGPU(data.gpu);
+    }
+    if (data.runner) {
+      renderRunner(data.runner);
+    }
+    if (data.install) {
+      renderInstallProgress(data.install);
+    }
+  }
+
+  function formatMB(bytes) {
+    if (!bytes || bytes <= 0) return "0 MB";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function renderGPU(gpu) {
+    state.gpu = gpu;
+    const el = $("gpuDetectText");
+    if (gpu.has_nvidia) {
+      el.textContent = `检测到显卡：${gpu.gpu_name}${gpu.driver_version ? "（驱动 " + gpu.driver_version + "）" : ""} · 推荐使用 Vulkan（约 40MB 快速下载）或 NVIDIA CUDA（满血加速）`;
+    } else if (gpu.os === "windows") {
+      el.textContent = "未检测到 NVIDIA 显卡 · 推荐使用 Vulkan 通用显卡版（支持 AMD / Intel 核显）或纯 CPU 版";
+    } else {
+      el.textContent = `当前系统：${gpu.os}/${gpu.arch} · 请通过官方链接下载对应平台的 llama.cpp 放入 runtime/llama.cpp 目录`;
+    }
+  }
+
+  function renderInstallProgress(p) {
+    const wrap = $("installProgressWrap");
+    const msg = $("installMsg");
+    const pct = $("installPct");
+    const bar = $("installBar");
+    const err = $("installErr");
+    const btnStart = $("btnInstallEngine");
+    const btnCancel = $("btnCancelInstall");
+
+    const active = p.state === "checking" || p.state === "downloading" || p.state === "extracting";
+    btnStart.disabled = active;
+    btnCancel.style.display = active ? "" : "none";
+
+    if (p.state === "idle") {
+      wrap.classList.remove("show");
+      stopInstallPolling();
+      return;
+    }
+
+    wrap.classList.add("show");
+    let detail = p.message || "";
+    if (p.state === "downloading" && p.total_bytes > 0) {
+      detail += `（${formatMB(p.downloaded_bytes)} / ${formatMB(p.total_bytes)}）`;
+    }
+    msg.textContent = detail;
+    pct.textContent = `${p.percent || 0}%`;
+    bar.style.width = `${p.percent || 0}%`;
+    bar.style.background = p.state === "error" ? "#dc2626" : (p.state === "done" ? "#059669" : "#2563eb");
+    err.textContent = p.error || "";
+
+    if (active) {
+      ensureInstallPolling();
+    } else {
+      stopInstallPolling();
+      if (p.state === "done") {
+        showToast("官方引擎安装完成！");
+        refreshStatus().then(() => refreshScan());
+      }
+    }
+  }
+
+  function ensureInstallPolling() {
+    if (state.installPollTimer) return;
+    state.installPollTimer = setInterval(async () => {
+      try {
+        const data = await api("/admin/api/runner/install/status");
+        if (data.runner) renderRunner(data.runner);
+        if (data.progress) renderInstallProgress(data.progress);
+      } catch (_) {}
+    }, 800);
+  }
+
+  function stopInstallPolling() {
+    if (state.installPollTimer) {
+      clearInterval(state.installPollTimer);
+      state.installPollTimer = null;
+    }
+  }
+
+  async function startEngineInstall() {
+    const variant = $("engineVariantSelect").value || "vulkan";
+    const mirror_prefix = $("mirrorPrefixInput").value.trim();
+    try {
+      const data = await api("/admin/api/runner/install/start", {
+        method: "POST",
+        body: JSON.stringify({ variant, mirror_prefix }),
+      });
+      if (data.progress) renderInstallProgress(data.progress);
+      showToast("已开始从 llama.cpp 官方 Releases 下载...");
+    } catch (e) {
+      showToast("无法开始下载：" + e.message);
+    }
+  }
+
+  async function cancelEngineInstall() {
+    try {
+      const data = await api("/admin/api/runner/install/cancel", { method: "POST" });
+      if (data.progress) renderInstallProgress(data.progress);
+      showToast("正在取消下载...");
+    } catch (e) {
+      showToast("取消失败：" + e.message);
+    }
+  }
+
+  async function openRuntimeDir() {
+    try {
+      const data = await api("/admin/api/runner/open-dir", { method: "POST" });
+      showToast("已打开目录：" + data.dir);
+    } catch (e) {
+      showToast("打开目录失败：" + e.message);
+    }
+  }
+
+  async function browseAndAddFolder() {
+    const btn = $("btnBrowseFolder");
+    btn.disabled = true;
+    btn.textContent = "等待选择...";
+    try {
+      const res = await api("/admin/api/dialog/browse-folder", { method: "POST" });
+      if (!res.cancelled && res.path) {
+        $("newModelPath").value = res.path;
+        await addModelPath();
+      }
+    } catch (e) {
+      showToast(e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "浏览文件夹";
+    }
+  }
+
+  function normPath(p) {
+    return (p || "").replace(/\//g, "\\").toLowerCase();
+  }
+
+  function renderRunner(st) {
+    const prevState = state.runner ? state.runner.state : "";
+    state.runner = st;
+
+    const pill = $("runnerPill");
+    const summary = $("runnerSummary");
+    const stopBtn = $("btnStopModel");
+    const errBox = $("runnerErrorBox");
+    const logPre = $("runnerLogPre");
+
+    const map = {
+      stopped: { cls: "", label: "已停止" },
+      starting: { cls: "starting", label: "正在加载到显卡..." },
+      running: { cls: "running", label: "运行中" },
+      stopping: { cls: "starting", label: "正在停止..." },
+      error: { cls: "error", label: "启动出错" },
+    };
+    const info = map[st.state] || map.stopped;
+    pill.className = "pill" + (info.cls ? " " + info.cls : "");
+    pill.textContent = info.label;
+
+    if (!st.engine_found) {
+      summary.textContent = "尚未安装内置 llama.cpp 引擎：点击下方“一键下载官方引擎”即可自动安装（也可直接对接 Ollama / LM Studio）";
+    } else if (st.state === "running") {
+      summary.textContent = `当前模型：${st.model_alias} · 上下文 ${st.ctx_size} · 端口 ${st.port} · 加载用时 ${st.load_seconds}s`;
+    } else if (st.state === "starting") {
+      summary.textContent = `正在加载 ${st.model_alias}（已用时 ${st.load_seconds}s，首次加载通常需 5~20 秒）...`;
+    } else if (st.state === "stopping") {
+      summary.textContent = "正在释放显存并停止进程...";
+    } else {
+      summary.textContent = "内置推理引擎已就绪，点击下方任意 .gguf 模型的“▶ 启动模型”即可运行";
+    }
+
+    const installDet = $("engineInstallDetails");
+    const installSum = $("engineInstallSummary");
+    if (!state.installBoxInitialized) {
+      state.installBoxInitialized = true;
+      installDet.open = !st.engine_found;
+    }
+    installSum.textContent = st.engine_found
+      ? "已检测到内置引擎（点击可切换版本、重新下载或打开引擎目录）"
+      : "未检测到内置引擎 · 点击下方一键从官方下载或手动放入（方案 A + B）";
+
+    stopBtn.style.display = (st.state === "running" || st.state === "starting") ? "" : "none";
+
+    errBox.textContent = "";
+    if (st.error) {
+      const box = document.createElement("div");
+      box.className = "hint-box err";
+      box.style.marginTop = "0";
+      box.style.marginBottom = "10px";
+      box.textContent = st.error;
+      errBox.appendChild(box);
+    }
+
+    const logs = st.logs || [];
+    logPre.textContent = logs.length > 0 ? logs.join("\n") : "暂无引擎日志";
+    if (st.state === "starting" || st.state === "error") {
+      logPre.scrollTop = logPre.scrollHeight;
+    }
+
+    // Re-render model cards so active Start/Stop button reflects latest state.
+    if (state.lastScan && prevState !== st.state) {
+      renderScanResult(state.lastScan);
+    }
+
+    // Auto-poll while starting or running.
+    if (st.state === "starting" || st.state === "stopping") {
+      ensureRunnerPolling(1500);
+    } else if (st.state === "running") {
+      ensureRunnerPolling(5000);
+      if (prevState === "starting") {
+        showToast(`模型 ${st.model_alias} 已加载完成，手机可直接使用！`);
+        refreshStatus();
+      }
+    } else {
+      stopRunnerPolling();
+      if (prevState === "running" || prevState === "starting" || prevState === "stopping") {
+        refreshStatus();
+      }
+    }
+  }
+
+  function ensureRunnerPolling(intervalMs) {
+    if (state.runnerPollTimer && state.runnerPollInterval === intervalMs) return;
+    stopRunnerPolling();
+    state.runnerPollInterval = intervalMs;
+    state.runnerPollTimer = setInterval(async () => {
+      try {
+        const st = await api("/admin/api/runner/status");
+        renderRunner(st);
+      } catch (_) {}
+    }, intervalMs);
+  }
+
+  function stopRunnerPolling() {
+    if (state.runnerPollTimer) {
+      clearInterval(state.runnerPollTimer);
+      state.runnerPollTimer = null;
+      state.runnerPollInterval = 0;
+    }
+  }
+
+  async function startLocalModel(model) {
+    const alias = model.name
+      .replace(/\.gguf$/i, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9.\-]/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 48) || "local-model";
+
+    const ctxSize = parseInt($("ctxSizeSelect").value, 10) || 8192;
+    const disableThinking = $("disableThinkingChk").checked;
+    const autoStart = $("autoStartChk").checked;
+
+    try {
+      const st = await api("/admin/api/runner/start", {
+        method: "POST",
+        body: JSON.stringify({
+          model_path: model.path,
+          alias,
+          ctx_size: ctxSize,
+          gpu_layers: 99,
+          disable_thinking: disableThinking,
+          auto_start: autoStart,
+        }),
+      });
+      $("runnerLogDetails").open = true;
+      showToast(`正在显卡上加载 ${alias}...`);
+      renderRunner(st);
+    } catch (e) {
+      showToast("启动失败：" + e.message);
+    }
+  }
+
+  async function stopLocalModel() {
+    try {
+      const st = await api("/admin/api/runner/stop", { method: "POST" });
+      showToast("模型已停止，显存已释放");
+      renderRunner(st);
+    } catch (e) {
+      showToast("停止失败：" + e.message);
+    }
+  }
+
+  function renderOnlineModels(backend) {
+    const wrap = $("onlineModels");
+    wrap.textContent = "";
+    if (!backend || !backend.online) {
+      const div = document.createElement("div");
+      div.className = "hint-box warn";
+      div.style.marginTop = "0";
+      div.style.width = "100%";
+      div.textContent = (backend && backend.error ? backend.error : "尚未连接到模型后端。") +
+        " 启动 Ollama / LM Studio / llama.cpp 后点击“刷新”即可看到模型。";
+      wrap.appendChild(div);
+      return;
+    }
+    const list = backend.models || [];
+    if (list.length === 0) {
+      const div = document.createElement("div");
+      div.className = "hint-box";
+      div.style.marginTop = "0";
+      div.style.width = "100%";
+      div.textContent = "后端已连接，但当前还没有加载或下载任何模型。";
+      wrap.appendChild(div);
+      return;
+    }
+    list.forEach((name) => {
+      const chip = document.createElement("div");
+      chip.className = "model-chip";
+      const span = document.createElement("span");
+      span.className = "mono";
+      span.textContent = name;
+      const btn = document.createElement("button");
+      btn.className = "sm";
+      btn.textContent = "复制";
+      btn.addEventListener("click", () => copyText(name, "模型名"));
+      chip.appendChild(span);
+      chip.appendChild(btn);
+      wrap.appendChild(chip);
+    });
+  }
+
+  async function loadQR(force = false) {
+    try {
+      const q = new URLSearchParams();
+      if (state.selectedIP) q.set("ip", state.selectedIP);
+      if (force) q.set("refresh", "1");
+      const data = await api("/admin/api/qr?" + q.toString());
+      state.apiUrl = data.api_url;
+      $("apiUrlInput").value = data.api_url;
+      $("qrImg").src = data.qr_data_url;
+      const mins = Math.max(1, Math.round((data.expires_in_sec || 600) / 60));
+      $("qrExpiry").textContent = `当前二维码约 ${mins} 分钟内有效 · 扫码页仅限局域网打开`;
+    } catch (e) {
+      showToast("获取二维码失败：" + e.message);
+    }
+  }
+
+  function renderScanResult(scan) {
+    state.lastScan = scan;
+    const pathList = $("pathList");
+    pathList.textContent = "";
+    const paths = scan.paths || [];
+    if (paths.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "hint-box";
+      empty.textContent = "还没有添加本地模型路径。你可以输入模型文件夹（例如 D:\\Models）或单个 .gguf 文件路径。";
+      pathList.appendChild(empty);
+    } else {
+      paths.forEach((p) => {
+        const item = document.createElement("div");
+        item.className = "path-item";
+        const span = document.createElement("span");
+        span.className = "mono";
+        span.textContent = p;
+        const btn = document.createElement("button");
+        btn.className = "sm danger";
+        btn.textContent = "移除";
+        btn.addEventListener("click", () => removeModelPath(p));
+        item.appendChild(span);
+        item.appendChild(btn);
+        pathList.appendChild(item);
+      });
+    }
+
+    const warnWrap = $("scanWarnings");
+    warnWrap.textContent = "";
+    (scan.warnings || []).forEach((w) => {
+      const box = document.createElement("div");
+      box.className = "hint-box warn";
+      box.textContent = `${w.path}：${w.message}`;
+      warnWrap.appendChild(box);
+    });
+
+    const models = scan.models || [];
+    $("statLocalModels").textContent = String(models.length);
+    const grid = $("scannedModels");
+    grid.textContent = "";
+    if (models.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "hint-box";
+      empty.style.gridColumn = "1 / -1";
+      empty.style.marginTop = "0";
+      const txt = document.createElement("div");
+      txt.textContent = "当前路径下还没有扫描到 .gguf 模型文件。如果你刚上手，推荐先下载一个 4~5 GB 的 8B 量化模型（如 Qwen3-8B-Q4_K_M.gguf，适合 8GB 显存）放到文件夹后点“重新扫描”：";
+      const links = document.createElement("div");
+      links.className = "row";
+      links.style.marginTop = "8px";
+      [
+        { label: "HF-Mirror（国内镜像 · Qwen3-8B GGUF）↗", url: "https://hf-mirror.com/Qwen/Qwen3-8B-GGUF" },
+        { label: "ModelScope 魔搭社区 ↗", url: "https://modelscope.cn/models/Qwen/Qwen3-8B-GGUF" },
+      ].forEach((item) => {
+        const a = document.createElement("a");
+        a.className = "link-btn";
+        a.href = item.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = item.label;
+        links.appendChild(a);
+      });
+      empty.appendChild(txt);
+      empty.appendChild(links);
+      grid.appendChild(empty);
+      return;
+    }
+    models.forEach((m) => {
+      const card = document.createElement("div");
+      card.className = "model-card";
+
+      const head = document.createElement("div");
+      head.className = "model-head";
+      const name = document.createElement("div");
+      name.className = "model-name";
+      name.textContent = m.name;
+      const tag = document.createElement("span");
+      tag.className = "tag" + (m.format === "Ollama" ? " ollama" : "");
+      tag.textContent = m.format;
+      head.appendChild(name);
+      head.appendChild(tag);
+
+      const meta = document.createElement("div");
+      meta.className = "model-meta";
+      meta.textContent = `大小：${m.size_human} · 路径：${m.path}`;
+
+      const fit = document.createElement("div");
+      fit.className = "fit-hint";
+      if (m.size_bytes > 0 && m.size_bytes <= 6 * 1024 * 1024 * 1024) fit.classList.add("good");
+      else if (m.size_bytes > 6 * 1024 * 1024 * 1024 && m.size_bytes <= 10 * 1024 * 1024 * 1024) fit.classList.add("tight");
+      else if (m.size_bytes > 10 * 1024 * 1024 * 1024) fit.classList.add("heavy");
+      fit.textContent = m.fit_hint;
+
+      const actions = document.createElement("div");
+      actions.className = "row";
+
+      if (m.format === "GGUF") {
+        const cur = state.runner;
+        const isActive = cur && (cur.state === "running" || cur.state === "starting") && normPath(cur.model_path) === normPath(m.path);
+        const anyBusy = cur && (cur.state === "running" || cur.state === "starting" || cur.state === "stopping");
+
+        if (isActive) {
+          const btnStop = document.createElement("button");
+          btnStop.className = "sm danger";
+          btnStop.textContent = cur.state === "starting" ? "■ 取消加载" : "■ 停止模型";
+          btnStop.addEventListener("click", stopLocalModel);
+          actions.appendChild(btnStop);
+        } else if (cur && cur.engine_found) {
+          const btnStart = document.createElement("button");
+          btnStart.className = "sm primary";
+          btnStart.textContent = "▶ 启动模型";
+          btnStart.disabled = !!anyBusy;
+          if (anyBusy) btnStart.title = "请先停止当前正在运行的模型";
+          btnStart.addEventListener("click", () => startLocalModel(m));
+          actions.appendChild(btnStart);
+        }
+
+        const btnLlama = document.createElement("button");
+        btnLlama.className = "sm";
+        btnLlama.textContent = "复制命令";
+        btnLlama.addEventListener("click", () => copyText(m.llama_server_cmd, "llama-server 命令"));
+        actions.appendChild(btnLlama);
+
+        const btnImport = document.createElement("button");
+        btnImport.className = "sm";
+        btnImport.textContent = "导入到 Ollama";
+        btnImport.addEventListener("click", () => importToOllama(m));
+        actions.appendChild(btnImport);
+      } else {
+        const btnCopyName = document.createElement("button");
+        btnCopyName.className = "sm";
+        btnCopyName.textContent = "复制模型名";
+        btnCopyName.addEventListener("click", () => copyText(m.name, "模型名"));
+        actions.appendChild(btnCopyName);
+      }
+
+      card.appendChild(head);
+      card.appendChild(meta);
+      card.appendChild(fit);
+      card.appendChild(actions);
+      grid.appendChild(card);
+    });
+  }
+
+  async function refreshStatus() {
+    try {
+      const data = await api("/admin/api/status");
+      renderStatus(data);
+    } catch (e) {
+      showToast("获取状态失败：" + e.message);
+    }
+  }
+
+  async function refreshScan() {
+    try {
+      const data = await api("/admin/api/scan-models");
+      renderScanResult(data);
+    } catch (e) {
+      showToast("扫描模型失败：" + e.message);
+    }
+  }
+
+  async function addModelPath() {
+    const input = $("newModelPath");
+    const p = input.value.trim();
+    if (!p) {
+      showToast("请先输入文件夹或 .gguf 文件路径");
+      return;
+    }
+    try {
+      const res = await api("/admin/api/model-paths", {
+        method: "POST",
+        body: JSON.stringify({ path: p }),
+      });
+      input.value = "";
+      renderScanResult(res.scan);
+      showToast(res.exists ? "已添加并完成扫描" : "已添加（该路径当前不存在，创建后可重新扫描）");
+    } catch (e) {
+      showToast("添加失败：" + e.message);
+    }
+  }
+
+  async function removeModelPath(p) {
+    try {
+      const res = await api("/admin/api/model-paths", {
+        method: "DELETE",
+        body: JSON.stringify({ path: p }),
+      });
+      renderScanResult(res.scan);
+      showToast("已移除路径");
+    } catch (e) {
+      showToast("移除失败：" + e.message);
+    }
+  }
+
+  async function importToOllama(model) {
+    const defaultAlias = model.name.replace(/\.gguf$/i, "").toLowerCase().replace(/[^a-z0-9.\-]/g, "-").replace(/-+/g, "-").slice(0, 48) || "local-model";
+    const alias = window.prompt(`请输入导入到 Ollama 后的模型名称（仅限字母、数字和 . _ : / -）：`, defaultAlias);
+    if (!alias) return;
+
+    const notice = $("importNotice");
+    notice.textContent = "";
+    const box = document.createElement("div");
+    box.className = "hint-box";
+    box.textContent = `正在请求 Ollama 导入 ${alias}，大文件可能需要几十秒...`;
+    notice.appendChild(box);
+
+    try {
+      const res = await api("/admin/api/import-ollama", {
+        method: "POST",
+        body: JSON.stringify({ model_name: alias, path: model.path }),
+      });
+      box.className = "hint-box " + (res.success ? "ok" : "warn");
+      box.textContent = res.message + " ";
+      if (!res.success && res.modelfile) {
+        const btnMF = document.createElement("button");
+        btnMF.className = "sm";
+        btnMF.textContent = "复制 Modelfile";
+        btnMF.addEventListener("click", () => copyText(res.modelfile, "Modelfile"));
+        const btnCmd = document.createElement("button");
+        btnCmd.className = "sm";
+        btnCmd.style.marginLeft = "6px";
+        btnCmd.textContent = "复制命令";
+        btnCmd.addEventListener("click", () => copyText(res.cli_cmd, "导入命令"));
+        box.appendChild(btnMF);
+        box.appendChild(btnCmd);
+      }
+      if (res.success) {
+        await refreshStatus();
+      }
+    } catch (e) {
+      box.className = "hint-box err";
+      box.textContent = "导入请求失败：" + e.message;
+    }
+  }
+
+  async function refreshLogs() {
+    try {
+      const data = await api("/admin/api/logs");
+      const tbody = $("logsBody");
+      tbody.textContent = "";
+      const logs = data.logs || [];
+      if (logs.length === 0) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.style.color = "#64748b";
+        td.style.textAlign = "center";
+        td.textContent = "暂无调用记录";
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      logs.forEach((entry) => {
+        const tr = document.createElement("tr");
+        [
+          entry.timestamp,
+          entry.client_ip,
+          entry.method,
+          entry.path,
+          String(entry.status),
+          `${entry.latency_ms} ms`,
+        ].forEach((val, idx) => {
+          const td = document.createElement("td");
+          if (idx === 1 || idx === 3) td.className = "mono";
+          if (idx === 4) {
+            td.style.fontWeight = "700";
+            td.style.color = entry.status >= 400 ? "#dc2626" : "#059669";
+          }
+          td.textContent = val;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+    } catch (e) {
+      showToast("获取日志失败：" + e.message);
+    }
+  }
+
+  async function saveConfig() {
+    try {
+      const payload = {
+        backend_type: state.backendType,
+        backend_url: $("backendUrl").value.trim(),
+        backend_api_key: $("backendApiKey").value.trim(),
+        gateway_port: parseInt($("gatewayPort").value, 10) || 8787,
+        lan_enabled: $("lanEnabled").checked,
+        allow_tailscale: $("allowTailscale").checked,
+        selected_lan_ip: state.selectedIP,
+      };
+      await api("/admin/api/config", { method: "POST", body: JSON.stringify(payload) });
+      showToast("配置已保存并生效");
+      await refreshStatus();
+      await loadQR(false);
+    } catch (e) {
+      showToast("保存失败：" + e.message);
+    }
+  }
+
+  // Event bindings
+  $("btnCopyUrl").addEventListener("click", () => copyText($("apiUrlInput").value, "API 地址"));
+  $("btnCopyKey").addEventListener("click", () => copyText(state.apiKey, "API Key"));
+  $("btnToggleKey").addEventListener("click", () => {
+    state.showKey = !state.showKey;
+    $("apiKeyInput").type = state.showKey ? "text" : "password";
+    $("btnToggleKey").textContent = state.showKey ? "隐藏" : "显示";
+  });
+  $("btnRegenKey").addEventListener("click", async () => {
+    if (!window.confirm("重置后，之前填在手机上的旧密钥将立即失效。确定要重置吗？")) return;
+    try {
+      const data = await api("/admin/api/regenerate-key", { method: "POST" });
+      state.apiKey = data.api_key;
+      $("apiKeyInput").value = data.api_key;
+      showToast("已生成新 API Key");
+      await loadQR(true);
+    } catch (e) {
+      showToast("重置失败：" + e.message);
+    }
+  });
+  $("btnRefreshQR").addEventListener("click", () => loadQR(true));
+  $("ipSelect").addEventListener("change", async (e) => {
+    state.selectedIP = e.target.value;
+    await loadQR(false);
+  });
+
+  document.querySelectorAll("button.preset").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const t = btn.dataset.type;
+      setPresetActive(t);
+      if (btn.dataset.url) {
+        $("backendUrl").value = btn.dataset.url;
+      }
+    });
+  });
+
+  $("btnSaveConfig").addEventListener("click", saveConfig);
+  $("btnTestBackend").addEventListener("click", async () => {
+    await refreshStatus();
+    const ok = state.status && state.status.backend && state.status.backend.online;
+    showToast(ok ? "连接成功！" : "后端尚未启动");
+  });
+  $("btnAddPath").addEventListener("click", addModelPath);
+  $("btnBrowseFolder").addEventListener("click", browseAndAddFolder);
+  $("btnInstallEngine").addEventListener("click", startEngineInstall);
+  $("btnCancelInstall").addEventListener("click", cancelEngineInstall);
+  $("btnOpenRuntimeDir").addEventListener("click", openRuntimeDir);
+  $("btnRedetectEngine").addEventListener("click", async () => {
+    await refreshStatus();
+    await refreshScan();
+    const ok = state.runner && state.runner.engine_found;
+    showToast(ok ? "已检测到内置 llama.cpp 引擎！" : "仍未在 runtime\\llama.cpp 找到 llama-server.exe");
+  });
+  $("btnCopyFw").addEventListener("click", () => copyText($("fwCmd").textContent, "防火墙放行命令"));
+  $("newModelPath").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") addModelPath();
+  });
+  $("btnRescan").addEventListener("click", () => refreshScan().then(() => showToast("已完成扫描")));
+  $("btnStopModel").addEventListener("click", stopLocalModel);
+  $("btnRefreshOnline").addEventListener("click", refreshStatus);
+  $("btnRefreshLogs").addEventListener("click", refreshLogs);
+
+  (async function init() {
+    await refreshStatus();
+    await Promise.all([loadQR(false), refreshScan(), refreshLogs()]);
+    setInterval(refreshLogs, 8000);
+  })();
+})();
+</script>
+</body>
+</html>
